@@ -16,8 +16,8 @@ car_scripts/run_driver.sh, so the test follows every re-tuning automatically.
 It can never move the car: own ROS domain (99), localhost-only discovery and
 topics remapped to /it/... (never /cmd_vel).
 
-One drive through a 3-cone course (1.5 m spacing as in the proposal) at the real
-speed (about 20 s), then six checks.
+One drive through a 5-cone course (1.5 m spacing as in the proposal) at the real
+speed (about 35 s), then six checks.
 Run: colcon test --packages-select slalom && colcon test-result --verbose
 """
 import math
@@ -43,9 +43,9 @@ TEST_DOMAIN = 99
 CMD_TOPIC = '/it/cmd_vel'
 CONES_TOPIC = '/it/cones'
 TOPIC_ARGS = ['-p', f'cmd_topic:={CMD_TOPIC}', '-p', f'cones_topic:={CONES_TOPIC}']
-N_CONES = 3
+N_CONES = 5         # 29.11.: as on the car and in the proposal (run_driver.sh has pink_after:=4, so 3 cones can never reach the pink stop)
 CONE_SPACING = 1.5  # m, as in the project proposal
-TIME_LIMIT = 60.0   # s, the drive takes about 20 s
+TIME_LIMIT = 90.0   # s, the drive takes about 35 s
 HIT_DIST = 0.15     # m, the simulator reports a hit below this distance
 
 RUN_DRIVER = Path(__file__).resolve().parents[2] / 'car_scripts' / 'run_driver.sh'

@@ -21,11 +21,11 @@ def test_default_values():
     assert ga1.validate_and_merge({}) == {
         "first_side_left": True,
         "throttle": 0.3,
-        "offset": 0.4,
+        "offset": 0.5,
         "stop_dist": 0.7,
         "search_steer": 0.8,
         "pass_max_x": 1.5,
-        "clear_frames": 18,
+        "clear_frames": 6,
     }
 
 
@@ -232,7 +232,7 @@ def test_main_success(monkeypatch):
         sys, "argv", ["generate.py", "Drive slower"]
     )
     monkeypatch.setattr(
-        ga1, "call_gemini", lambda prompt: {"throttle": 0.25}
+        ga1, "call_gemini", lambda prompt: {"throttle": 0.3}
     )
 
     captured = {}
@@ -245,7 +245,7 @@ def test_main_success(monkeypatch):
     monkeypatch.setattr(ga1, "save_yaml", fake_save)
 
     assert ga1.main() == 0
-    assert captured["parameters"]["throttle"] == 0.25
+    assert captured["parameters"]["throttle"] == 0.3
     assert captured["path"].name == "genai.yaml"
 
 

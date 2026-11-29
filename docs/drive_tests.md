@@ -3,6 +3,8 @@
 Fill this in during the car sessions; the results stay in this file (team rule 6).
 Plan tasks: safety stop (must-have), T6 full run + backup video (Nov 28), T8 10 runs in a row (Nov 30).
 
+**Nov 29: slalom with YOLO on the OAK-D, safety stop on the ground and cone removal all passed on the car -> see [results_29-11.md](results_29-11.md)** (how to start YOLO: `start_all.sh`, then `start_yolo.sh`, then `run_driver.sh`).
+
 ## 0. Before every session (about 5 min)
 - [ ] Car and controller batteries charged
 - [ ] On the car: `git pull`, then `colcon build --packages-select slalom_interfaces slalom`
