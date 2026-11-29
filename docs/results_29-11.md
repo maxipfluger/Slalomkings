@@ -1,22 +1,32 @@
 # Car session 29.11. – YOLO on the OAK-D (Harouna, alone on the track)
 
-Branch `yolo-oak-29-11` = exactly what ran on the car that day: `lidar-24-11` (tag v1-25-11)
-+ `oak_ai.py` and `models/best.blob` from `oak-ai-25-11` (Maxi) with one fix, + the safe-stop fix of PR #1.
-The untested fusion/tracker changes of `oak-ai-25-11` (ghost filter, red_as_pink, luecke.yaml) are **not** in it.
+**Everything below is in `main`** (PR #8: car code + YOLO + safe-stop fix, PR #9: blue-cone bonus).
+`main` = `lidar-24-11` (tag v1-25-11, Maxi) + `oak_ai.py` and `models/best.blob` from `oak-ai-25-11` with one fix
++ the safe-stop fix of PR #1. The untested fusion/tracker changes of `oak-ai-25-11` (ghost filter, red_as_pink,
+luecke.yaml) are **not** in it. Branch `yolo-oak-29-11` stays as the exact snapshot of the YOLO runs.
 
-## How to start YOLO on the car
+## How to run the car (anyone in the team)
+Enter the container from the Pi: `docker exec -it robocar-team13 bash`, then `cd /home/projects/ros2_ws/src/Slalomkings`.
+
+Once, to get `main` on the car (on 29.11. the car was left on branch `blue-spin`, same code):
 ```bash
-# once, in the container, in /home/projects/ros2_ws/src/Slalomkings
-# (if git refuses because of untracked models/best.blob or slalom/slalom/oak_ai.py: delete those two copies first)
-git fetch origin && git checkout yolo-oak-29-11
+git stash                                   # puts local changes made on the car aside (spin.yaml was edited there)
+git fetch origin && git checkout main && git pull
 cd /home/projects/ros2_ws && colcon build --packages-select slalom_interfaces slalom && cd -
-
-# every time
-bash car_scripts/start_all.sh      # must print Controller OK + Kamera OK
-bash car_scripts/start_yolo.sh     # must print YOLO OK + Fusion OK (/cones/ai)
-bash car_scripts/run_driver.sh     # then TRIANGLE; CIRCLE = stop
 ```
-Outside the container: `vcgencmd get_throttled` must print `throttled=0x0`.
+
+Every time (car on the ground, controller in hand):
+```bash
+bash car_scripts/start_all.sh               # must print Controller OK + Kamera OK
+bash car_scripts/start_yolo.sh              # must print YOLO OK + Fusion OK (/cones/ai)
+bash car_scripts/run_driver.sh              # then TRIANGLE = start, CIRCLE = stop
+bash car_scripts/run_driver.sh spin.yaml    # same, with the blue-cone circle
+bash car_scripts/stop_all.sh                # at the end
+```
+- Course: 5 yellow cones 1.5 m apart, pink 1.5 m after the last one (blue cone at the start for `spin.yaml`).
+- Stop the car with CIRCLE, not with Ctrl+C while it drives.
+- Outside the container: `vcgencmd get_throttled` must print `throttled=0x0`.
+- "Controller nicht gefunden": see "Problems found and fixes" below.
 
 ## Results (all filmed, videos on the team Google Drive)
 | Test | Result |
