@@ -1,0 +1,9 @@
+# Blue-cone SPIN mode: bash car_scripts/run_driver.sh spin.yaml
+# A blue cone closer than 1 m straight ahead -> the car drives circles for spin_time_s, then continues the slalom.
+# Measure spin_time_s first: car alone, full steering at spin_throttle, time ONE full circle with a phone -> x2.
+driver:
+  ros__parameters:
+    spin_enable: true
+    spin_time_s: 20.0     # TO MEASURE on the car (2 full circles)
+    spin_throttle: 0.3
+    spin_dir: left
