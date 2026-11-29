@@ -10,6 +10,9 @@ States
              nearest cone suddenly is much farther away (the old one is passed)
   SEARCH   : no yellow cone visible -> drive slowly towards the cone line,
              red cone close -> steer right, blue cone close -> steer left
+  SPIN     : (only with spin_enable) a blue cone close ahead -> 2 full turns
+             with fixed throttle and full steering for spin_time_s, then back
+             to the slalom (passed cones and next side are kept)
   DONE     : stopped in front of the pink cone
 
 Safety
@@ -41,7 +44,21 @@ class SlalomBrain:
 
     def __init__(self, wheelbase=0.33, turning_radius=0.63, offset=0.55,
                  first_side_left=True, stop_dist=0.7, new_cone_jump=0.8,
-                 search_steer=0.4, wall_dist=1.0, pass_max_x=1.0, pass_cooldown=8, hold_frames=4, ignore_frames=12, clear_frames=25, pink_hold=15, pink_lost_stop=1.0, steer_gain=1.0, min_lookahead=0.0, clear_always=False, side_check=False, side_max_frames=25, pink_after=0, pink_max_y=9.0):
+                 search_steer=0.4, wall_dist=1.0, pass_max_x=1.0, pass_cooldown=8, hold_frames=4, ignore_frames=12, clear_frames=25, pink_hold=15, pink_lost_stop=1.0, steer_gain=1.0, min_lookahead=0.0, clear_always=False, side_check=False, side_max_frames=25, pink_after=0, pink_max_y=9.0,
+                 spin_enable=False, spin_color=Cone.BLUE, spin_max_x=1.0, spin_max_y=1.0, spin_frames=3,
+                 spin_time_s=20.0, spin_steer=1.0, spin_dir='left', spin_rearm_s=3.0):
+        # SPIN: a close blue cone -> 2 full turns (spin_time_s), see spin_step()
+        if spin_dir not in ('left', 'right'):
+            raise ValueError(f"spin_dir must be 'left' or 'right', not {spin_dir!r}")
+        self.spin_enable = spin_enable
+        self.spin_color = spin_color        # Cone.BLUE = 4
+        self.spin_max_x = spin_max_x        # m, the blue cone must be closer than this ahead...
+        self.spin_max_y = spin_max_y        # m, ...and not more than this to the side
+        self.spin_frames = spin_frames      # consecutive cone messages with the close blue cone before turning (no false start)
+        self.spin_time_s = spin_time_s      # s, duration of the 2 turns (measure on the car)
+        self.spin_steer = spin_steer        # 0..1, steering during the turns (1 = full lock)
+        self.spin_dir = 1 if spin_dir == 'left' else -1
+        self.spin_rearm_s = spin_rearm_s    # s, after the turns: no close blue cone for this long before a new SPIN can start
         self.wheelbase = wheelbase
         self.max_steer = math.atan(wheelbase / turning_radius)  # rad
         self.offset = offset                # m, lateral distance when passing a cone
@@ -82,6 +99,12 @@ class SlalomBrain:
         self.last_y = 0.0
         self.side_wait = 0
         self.lost_dir = 0              # +1/-1 = cone lost before passing it, it was left/right
+        self.spin_seen = 0             # consecutive messages with a close blue cone
+        self.spin_t0 = None            # time the turns started
+        self.spin_prev = 'APPROACH'    # state to go back to after the turns
+        self.spin_armed = True         # False after the turns until the blue cone is out of sight
+        self.spin_gone_t = None        # time the close blue cone was last missing (start of 'out of sight')
+        self.spins = 0                 # number of SPINs done
 
     def start(self):
         self.reset()
@@ -89,6 +112,43 @@ class SlalomBrain:
 
     def stop(self):
         self.state = 'IDLE'
+
+    def spin_step(self, cones, now):
+        """Blue-cone turns. Call with every cone message BEFORE update().
+        cones: list of (color, x, y); now: time in s.
+        Returns the steering (-1..1, positive = left) while turning, or None = no SPIN,
+        drive the normal slalom with update(). update() is not called during SPIN, so
+        the slalom memory (passed, side, last cone) is the same before and after."""
+        if not self.spin_enable or self.state in ('IDLE', 'DONE'):
+            return None
+        if self.state == 'SPIN':
+            if now - self.spin_t0 < self.spin_time_s:
+                return self.spin_dir * self.spin_steer
+            self.state = self.spin_prev     # turns done -> back to the slalom
+            self.spin_armed = False         # the same blue cone must not start the turns again
+            self.spin_gone_t = None
+            self.spin_seen = 0
+        near = [x for c, x, y in cones
+                if c == self.spin_color and 0.0 < x < self.spin_max_x and abs(y) < self.spin_max_y]
+        if near:
+            self.spin_seen += 1
+            self.spin_gone_t = None
+        else:
+            self.spin_seen = 0
+            if self.spin_gone_t is None:
+                self.spin_gone_t = now
+        if not self.spin_armed:
+            if self.spin_gone_t is None or now - self.spin_gone_t < self.spin_rearm_s:
+                return None
+            self.spin_armed = True          # blue cone out of sight long enough -> ready for the next one
+        if self.spin_seen >= self.spin_frames:
+            self.spin_prev = self.state if self.state in ('APPROACH', 'SEARCH') else 'APPROACH'
+            self.state = 'SPIN'
+            self.spin_t0 = now
+            self.spin_seen = 0
+            self.spins += 1
+            return self.spin_dir * self.spin_steer
+        return None
 
     def pursuit(self, tx, ty):
         """Pure pursuit: steering (-1..1, positive = left) to reach point (tx, ty)."""
@@ -483,7 +543,17 @@ class Driver(Node):
             side_check=p('side_check', False).value,
             side_max_frames=p('side_max_frames', 25).value,
             pink_after=p('pink_after', 0).value,
-            pink_max_y=p('pink_max_y', 9.0).value)
+            pink_max_y=p('pink_max_y', 9.0).value,
+            spin_enable=p('spin_enable', False).value,
+            spin_color=p('spin_color', Cone.BLUE).value,
+            spin_max_x=p('spin_max_x', 1.0).value,
+            spin_max_y=p('spin_max_y', 1.0).value,
+            spin_frames=p('spin_frames', 3).value,
+            spin_time_s=p('spin_time_s', 20.0).value,
+            spin_steer=p('spin_steer', 1.0).value,
+            spin_dir=p('spin_dir', 'left').value,
+            spin_rearm_s=p('spin_rearm_s', 3.0).value)
+        self.spin_throttle = p('spin_throttle', 0.3).value
         self.mode = p('mode', 'classic').value          # 'classic' = old logic, 'track' = cone map + path
         if self.mode == 'track':
             self.brain = TrackBrain(dr_speed=p('dr_speed', 0.4).value, switch_x=p('switch_x', 0.35).value,
@@ -553,7 +623,9 @@ class Driver(Node):
         dt = 0.09 if self.last_cones_t is None else min(0.5, max(0.0, now - self.last_cones_t))
         self.last_cones_t = now
         try:
-            steer = self.brain.update(cones, dt) if self.mode == 'track' else self.brain.update(cones)
+            steer = self.brain.spin_step(cones, now)
+            if steer is None:
+                steer = self.brain.update(cones, dt) if self.mode == 'track' else self.brain.update(cones)
         except Exception as e:                       # never keep driving with a broken brain
             self.get_logger().error(f'BRAIN ERROR {e!r} -> stop')
             self.brain.stop()
@@ -565,7 +637,7 @@ class Driver(Node):
                 self.zeros_to_send -= 1
             return
         self.zeros_to_send = 5              # if we stop later, send a few zeros
-        speed = self.search_throttle if self.brain.state == 'SEARCH' else self.throttle
+        speed = {'SEARCH': self.search_throttle, 'SPIN': self.spin_throttle}.get(self.brain.state, self.throttle)
         self.send(speed, steer)
 
     def check_watchdog(self):
@@ -588,7 +660,8 @@ class Driver(Node):
         b = self.brain
         if b.state != self.last_state:
             side = 'left' if b.side > 0 else 'right'
-            self.get_logger().info(f'State {b.state} | passed {b.passed} | next side {side} | mode {self.mode}')
+            extra = f' | spin {b.spins} for {b.spin_time_s:.1f} s' if b.state == 'SPIN' else ''
+            self.get_logger().info(f'State {b.state} | passed {b.passed} | next side {side} | mode {self.mode}{extra}')
             self.last_state = b.state
 
 

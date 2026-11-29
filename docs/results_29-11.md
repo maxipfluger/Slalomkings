@@ -28,6 +28,19 @@ Outside the container: `vcgencmd get_throttled` must print `throttled=0x0`.
 | Cone removed during a run | small search move where the cone was, then the remaining cones on the correct side and stop at pink |
 | More runs | several more full runs, no failure noted (no formal 10-run count) |
 
+## Bonus: blue cone -> full circle (branch `blue-spin`)
+Car on `blue-spin`, `bash car_scripts/run_driver.sh spin.yaml`. Course: blue cone at the start (10–20 cm right
+of the line), then 5 yellow cones 1.5 m apart, then pink.
+| Test | Result |
+|---|---|
+| Circle time | full steering at throttle 0.3: **one full circle in 5 s** -> `spin_time_s: 5.0` |
+| Full run | blue seen -> `State SPIN` -> one full circle -> back to the slalom, 5 yellow cones, **stop at pink** |
+
+- First tries with the blue cone **instead of** the first yellow (only 4 yellow) did not stop at pink: after the turns the
+  car came back crooked (once `passed 5`), and the pink is only accepted straight ahead (`pink_max_y 0.5`). With a full
+  circle and 5 yellow cones after the blue one it worked.
+- Lifting the car by hand is not a valid pink test (camera too high -> YOLO rejects the cones, LiDAR misses them).
+
 ## Problems found and fixes
 - **`oak_ai.py` crashed**: depthai 3.1.0 on the car has no `DetectionParser.setClasses` -> replaced by `setNumClasses(4)` (names are not used, only the label id).
 - **Cone spacing**: with cones 2 m apart, the second yellow cone (at ~2 m) was labelled **blue** (confidence 0.55) and the LiDAR only looks 2.0 m far (`TRACK_RANGE`) -> cones put about **1.5 m** apart, as in the proposal; then everything worked.

@@ -1,0 +1,10 @@
+# Blue-cone SPIN mode: bash car_scripts/run_driver.sh spin.yaml
+# A blue cone closer than 1 m straight ahead -> the car drives a full circle, then continues the slalom.
+# Measured on the car 29.11.: full steering at spin_throttle 0.3 -> ONE full circle in 5 s.
+# Course that worked: blue cone at the start (a bit right of the line), then 5 yellow 1.5 m apart, then pink.
+driver:
+  ros__parameters:
+    spin_enable: true
+    spin_time_s: 5.0      # 1 full circle (29.11.); 10.0 = 2 circles
+    spin_throttle: 0.3
+    spin_dir: left
