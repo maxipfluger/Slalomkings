@@ -34,7 +34,8 @@ class Track:
 class ConeTracker:
     def __init__(self, yaw_offset_deg=-1.0, invert=False, min_range=0.15, max_range=2.0,
                  split_dist=0.10, max_width=0.25, cam_window_deg=25.0, cam_tol=0.6,
-                 gate=0.30, max_missed=5, drop_x=-0.2, cam_max_age=40, merge_dist=0.25, self_box_x=0.35, self_box_y=0.12):
+                 gate=0.30, max_missed=5, drop_x=-0.2, cam_max_age=40, merge_dist=0.25, self_box_x=0.35, self_box_y=0.12,
+                 cam_max_ratio=1.15):
         self.yaw = math.radians(yaw_offset_deg)
         self.invert = invert
         self.min_range = min_range        # m, closer = own car
@@ -48,6 +49,10 @@ class ConeTracker:
         self.cam_max_age = cam_max_age    # camera frames (~4 s) without camera confirmation -> dropped (no ghosts)
         self.drop_x = drop_x              # m, tracks behind the car are dropped
         self.merge_dist = merge_dist
+        # camera distance is 10-35 % SHORTER than the LiDAR (bag t25: ratio 0.66-0.9). A camera cone much FARTHER
+        # than the LiDAR candidate is another cone behind it (04.12.: far yellow took the cluster of the near red
+        # cone -> red became yellow). 0 = off (old behaviour).
+        self.cam_max_ratio = cam_max_ratio
         self.self_box_x = self_box_x      # own car / LiDAR mount: |x| < box_x and |y| < box_y ignored
         self.self_box_y = self_box_y
         self.tracks = []
@@ -126,7 +131,7 @@ class ConeTracker:
         for c in self.candidates:
             da = abs(_wrap(math.atan2(c[1], c[0]) - ang))
             dr = math.hypot(c[0], c[1])
-            if da < bd and abs(dr - dist) < self.cam_tol * dist + 0.2:
+            if da < bd and abs(dr - dist) < self.cam_tol * dist + 0.2 and self._not_behind(dist, dr):
                 best, bd = c, da
         return best
 
@@ -145,7 +150,7 @@ class ConeTracker:
             for j, c in enumerate(self.candidates):
                 da = abs(_wrap(math.atan2(c[1], c[0]) - ang))
                 dr = math.hypot(c[0], c[1])
-                if da < self.cam_window and abs(dr - dist) < self.cam_tol * dist + 0.2:
+                if da < self.cam_window and abs(dr - dist) < self.cam_tol * dist + 0.2 and self._not_behind(dist, dr):
                     # cost: direction + distance (a far wall cone behind a slalom cone must not take its cluster)
                     cost = da + 0.5 * abs(dr - dist) / max(dist, 0.3)
                     if i not in best or cost < best[i][0]:
@@ -179,6 +184,9 @@ class ConeTracker:
             if t.x > 0.0:
                 out.append((t.color, t.x, t.y, 1.0))
         return out
+
+    def _not_behind(self, cam_dist, lidar_dist):
+        return self.cam_max_ratio <= 0.0 or cam_dist < self.cam_max_ratio * lidar_dist + 0.1
 
     def _cleanup(self):
         keep = []

@@ -1,0 +1,14 @@
+# Blue-cone circle + colour slalom: bash car_scripts/run_driver.sh spin-farben.yaml
+driver:
+  ros__parameters:
+    side_rule: color
+    n_cones: 0
+    pink_after: 3
+    wall_guard: 0.0
+    far_side_y: 1.2
+    color_search_steer: 1.0
+    lidar_yaw_deg: -1.0
+    spin_enable: true
+    spin_time_s: 5.0
+    spin_throttle: 0.3
+    spin_dir: left

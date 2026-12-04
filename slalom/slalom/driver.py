@@ -15,6 +15,14 @@ States
              to the slalom (passed cones and next side are kept)
   DONE     : stopped in front of the pink cone
 
+Side rule (parameter side_rule, 04.12.)
+  'alternate' (default): only yellow cones, left/right alternating (the normal slalom)
+  'color'              : yellow AND red cones are slalom cones, the colour gives the side:
+                         yellow -> pass on the left, red -> pass on the right.
+                         Same colour twice -> same side twice = straight between them.
+                         n_cones > 0: after that many passed cones a red cone counts as
+                         pink (YOLO sometimes sees the pink stop cone as red).
+
 Safety
   - Watchdog: no cone message for `watchdog_s` -> stop
   - Controller: L1 or circle -> IDLE + an immediate zero command, triangle -> start
@@ -46,7 +54,15 @@ class SlalomBrain:
                  first_side_left=True, stop_dist=0.7, new_cone_jump=0.8,
                  search_steer=0.4, wall_dist=1.0, pass_max_x=1.0, pass_cooldown=8, hold_frames=4, ignore_frames=12, clear_frames=25, pink_hold=15, pink_lost_stop=1.0, steer_gain=1.0, min_lookahead=0.0, clear_always=False, side_check=False, side_max_frames=25, pink_after=0, pink_max_y=9.0,
                  spin_enable=False, spin_color=Cone.BLUE, spin_max_x=1.0, spin_max_y=1.0, spin_frames=3,
-                 spin_time_s=20.0, spin_steer=1.0, spin_dir='left', spin_rearm_s=3.0):
+                 spin_time_s=20.0, spin_steer=1.0, spin_dir='left', spin_rearm_s=3.0,
+                 side_rule='alternate', color_lock_x=0.9, n_cones=0, color_pass_x=0.0, color_search_steer=0.0):
+        self.color_pass_x = color_pass_x              # m, color mode: cone closer than this ahead counts as passed (0 = off)
+        self.color_search_steer = color_search_steer  # color mode: steering while searching after a pass (0 = search_steer)
+        if side_rule not in ('alternate', 'color'):
+            raise ValueError(f"side_rule must be 'alternate' or 'color', not {side_rule!r}")
+        self.color_sides = side_rule == 'color'
+        self.color_lock_x = color_lock_x    # m, closer than this the side of the cone is kept (no flicker)
+        self.n_cones = n_cones              # number of slalom cones (only color mode, 0 = unknown)
         # SPIN: a close blue cone -> 2 full turns (spin_time_s), see spin_step()
         if spin_dir not in ('left', 'right'):
             raise ValueError(f"spin_dir must be 'left' or 'right', not {spin_dir!r}")
@@ -105,6 +121,7 @@ class SlalomBrain:
         self.spin_armed = True         # False after the turns until the blue cone is out of sight
         self.spin_gone_t = None        # time the close blue cone was last missing (start of 'out of sight')
         self.spins = 0                 # number of SPINs done
+        self.color_for = -1            # color mode: pass count for which the side was set from the colour
 
     def start(self):
         self.reset()
@@ -167,8 +184,12 @@ class SlalomBrain:
         can_pass = (self.last_x is not None and self.last_x < self.pass_max_x
                     and self.since_pass >= self.pass_cooldown)
 
-        yellow = sorted([(x, y) for c, x, y in cones if c == Cone.YELLOW and x > 0.0])
-        pink = [(x, y) for c, x, y in cones if c == Cone.PINK and x > 0.0] if self.passed >= self.pink_after else []
+        # slalom cones: (x, y, colour). Normal slalom: only yellow. Color mode: yellow + red.
+        red_is_pink = self.color_sides and 0 < self.n_cones <= self.passed
+        slalom_cols = (Cone.YELLOW, Cone.RED) if self.color_sides and not red_is_pink else (Cone.YELLOW,)
+        pink_cols = (Cone.PINK, Cone.RED) if red_is_pink else (Cone.PINK,)
+        yellow = sorted([(x, y, c) for c, x, y in cones if c in slalom_cols and x > 0.0])
+        pink = [(x, y) for c, x, y in cones if c in pink_cols and x > 0.0] if self.passed >= self.pink_after else []
         self.pink_recent = 30 if pink else max(0, self.pink_recent - 1)
         ahead = [(x, y) for x, y in pink if abs(y) < self.pink_max_y]
         if ahead and min(ahead)[0] < self.pink_lost_stop:
@@ -178,8 +199,10 @@ class SlalomBrain:
             if self.pink_close == 0 and self.end_phase:   # close pink vanished (below the camera view) -> we are there
                 self.state = 'DONE'
                 return None
+        if self.color_sides and self.color_pass_x > 0.0:   # color mode: cone almost beside us = passed -> turn to the next one now
+            yellow = [t for t in yellow if t[0] > self.color_pass_x]
         if self.since_pass < self.ignore_frames:   # just passed -> do not chase the passed cone again
-            yellow = [(x, y) for x, y in yellow if x > self.pass_max_x]
+            yellow = [t for t in yellow if t[0] > self.pass_max_x]
 
         # pink cone close and no yellow cone in front of it -> stop
         if ahead:
@@ -189,7 +212,7 @@ class SlalomBrain:
                 return None
 
         if yellow:
-            x, y = yellow[0]
+            x, y, col = yellow[0]
             if self.last_x is not None and x > self.last_x + self.new_cone_jump and self.missing < self.hold_frames:
                 # near cone vanished, only a far one is seen -> could be flicker, confirm over a few updates
                 self.missing += 1
@@ -198,6 +221,11 @@ class SlalomBrain:
                 self.side = -self.side      # old cone passed -> other side for the next one
                 self.passed += 1
                 self.since_pass = 0
+            if self.color_sides and (x >= self.color_lock_x or self.color_for != self.passed):
+                # first sight of the next cone decides the side, even if it is already close;
+                # later only while it is still farther than color_lock_x (no colour flicker close to it)
+                self.side = 1 if col == Cone.YELLOW else -1   # yellow -> left, red -> right
+                self.color_for = self.passed
             self.last_x = x
             self.last_y = y
             self.lost_dir = 0
@@ -209,6 +237,8 @@ class SlalomBrain:
         # yellow cone dropped out for a moment (detection flicker) -> keep the last steering
         # far cone flickers out more often -> wait longer (pink_hold) before searching
         hold = self.hold_frames if (self.last_x is None or self.last_x < self.pass_max_x) else self.pink_hold
+        if self.color_sides and self.color_pass_x > 0.0 and self.last_x is not None and self.last_x < self.color_pass_x + 0.2:
+            hold = 0                        # color mode: the cone was passed on purpose -> do not keep the old steering
         if self.last_x is not None and self.missing < hold:
             self.missing += 1
             return self.last_steer
@@ -264,6 +294,8 @@ class SlalomBrain:
             self.side_wait += 1             # passed cone still beside us on that side -> straight first
             return 0.0
         self.side_wait = 0
+        if self.color_sides and self.color_search_steer > 0.0:
+            return self.side * self.color_search_steer
         return self.side * self.search_steer
 
 
@@ -552,7 +584,21 @@ class Driver(Node):
             spin_time_s=p('spin_time_s', 20.0).value,
             spin_steer=p('spin_steer', 1.0).value,
             spin_dir=p('spin_dir', 'left').value,
-            spin_rearm_s=p('spin_rearm_s', 3.0).value)
+            spin_rearm_s=p('spin_rearm_s', 3.0).value,
+            side_rule=p('side_rule', 'alternate').value,
+            color_lock_x=p('color_lock_x', 0.9).value,
+            n_cones=p('n_cones', 0).value,
+            color_pass_x=p('color_pass_x', 0.0).value,
+            color_search_steer=p('color_search_steer', 0.0).value)
+        # wall guard (04.12.): LiDAR sees something close ahead-left -> steer at least wall_guard to the right (and mirrored)
+        self.wall_guard = p('wall_guard', 0.0).value          # 0 = off
+        self.wall_front = p('wall_box_front', 0.6).value      # m ahead of the LiDAR
+        self.wall_back = p('wall_box_back', 0.0).value        # m behind the LiDAR
+        self.wall_out = p('wall_box_out', 0.45).value          # m sideways (cones are passed at 0.5 -> normally not inside)
+        self.far_side_y = p('far_side_y', 0.0).value          # color mode: camera-only cones farther sideways are ignored (0 = off)
+        self.wall_min_len = p('wall_min_len', 0.35).value    # m, points in the box must be this long along x = wall, not a cone
+        self.wall = 0                                         # +1 = wall left, -1 = wall right, 0 = free
+        self.last_wall = 0
         self.spin_throttle = p('spin_throttle', 0.3).value
         self.mode = p('mode', 'classic').value          # 'classic' = old logic, 'track' = cone map + path
         if self.mode == 'track':
@@ -611,6 +657,21 @@ class Driver(Node):
                 elif -self.box_out < y < -self.box_in:
                     right += 1
         self.brain.blocked = {1: left >= self.side_min_pts, -1: right >= self.side_min_pts}
+        if self.wall_guard > 0.0:
+            wl, wr = [], []
+            for i, r in enumerate(scan.ranges):
+                if not (scan.range_min < r < scan.range_max) or math.isinf(r) or math.isnan(r):
+                    continue
+                a = scan.angle_min + i * scan.angle_increment - self.lidar_yaw
+                x, y = r * math.cos(a), r * math.sin(a)
+                if -self.wall_back < x < self.wall_front:
+                    if self.box_in < y < self.wall_out:
+                        wl.append(x)
+                    elif -self.wall_out < y < -self.box_in:
+                        wr.append(x)
+            wl = len(wl) >= self.side_min_pts and max(wl) - min(wl) > self.wall_min_len
+            wr = len(wr) >= self.side_min_pts and max(wr) - min(wr) > self.wall_min_len
+            self.wall = 1 if wl and not wr else (-1 if wr and not wl else 0)
         b = (self.brain.blocked[1], self.brain.blocked[-1])
         if b != self.last_blocked:
             self.get_logger().info(f'LiDAR side: left {"BLOCKED" if b[0] else "free"} | right {"BLOCKED" if b[1] else "free"}')
@@ -618,7 +679,8 @@ class Driver(Node):
 
     def on_cones(self, msg):
         self.last_msg_time = self.get_clock().now()
-        cones = [(c.color, c.x, c.y) for c in msg.cones]
+        cones = [(c.color, c.x, c.y) for c in msg.cones
+                 if not (self.far_side_y > 0.0 and self.brain.color_sides and c.confidence < 0.9 and abs(c.y) > self.far_side_y)]
         now = self.last_msg_time.nanoseconds * 1e-9
         dt = 0.09 if self.last_cones_t is None else min(0.5, max(0.0, now - self.last_cones_t))
         self.last_cones_t = now
@@ -637,6 +699,11 @@ class Driver(Node):
                 self.zeros_to_send -= 1
             return
         self.zeros_to_send = 5              # if we stop later, send a few zeros
+        if self.wall_guard > 0.0 and self.brain.state in ('APPROACH', 'SEARCH') and self.wall:
+            steer = min(steer, -self.wall_guard) if self.wall > 0 else max(steer, self.wall_guard)
+        if self.wall != self.last_wall and self.wall_guard > 0.0:
+            self.get_logger().info(f'WALL GUARD: {["free", "wall LEFT -> right", "wall RIGHT -> left"][self.wall]}')
+            self.last_wall = self.wall
         speed = {'SEARCH': self.search_throttle, 'SPIN': self.spin_throttle}.get(self.brain.state, self.throttle)
         self.send(speed, steer)
 
@@ -658,11 +725,13 @@ class Driver(Node):
 
     def log_state(self):
         b = self.brain
-        if b.state != self.last_state:
+        key = (b.state, b.passed, b.side)
+        if key != self.last_state:
             side = 'left' if b.side > 0 else 'right'
             extra = f' | spin {b.spins} for {b.spin_time_s:.1f} s' if b.state == 'SPIN' else ''
-            self.get_logger().info(f'State {b.state} | passed {b.passed} | next side {side} | mode {self.mode}{extra}')
-            self.last_state = b.state
+            rule = ' | colour rule' if b.color_sides else ''
+            self.get_logger().info(f'State {b.state} | passed {b.passed} | next side {side} | mode {self.mode}{rule}{extra}')
+            self.last_state = key
 
 
 def main():

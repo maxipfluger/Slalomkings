@@ -1,0 +1,12 @@
+# Colour slalom (04.12.): bash car_scripts/run_driver.sh farben.yaml
+# yellow -> pass on the left, red -> pass on the right, same colour twice -> straight. Pink = stop.
+# n_cones 0 = red never counts as pink (04.12.: YOLO saw pink correctly, the counter was off)
+driver:
+  ros__parameters:
+    side_rule: color
+    n_cones: 0
+    pink_after: 3
+    wall_guard: 0.0
+    far_side_y: 1.2
+    color_search_steer: 1.0
+    lidar_yaw_deg: -1.0
