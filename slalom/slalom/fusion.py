@@ -32,13 +32,17 @@ class ConeFusionNode(Node):
         self.declare_parameter('track_window_deg', 25.0)
         self.declare_parameter('track_gate', 0.30)
         self.declare_parameter('track_max_missed', 5)
+        self.declare_parameter('track_visibility_age', False)
+        self.declare_parameter('track_camera_fov_deg', 69.0)
         self.tracker = ConeTracker(
             yaw_offset_deg=float(self.get_parameter('track_yaw_deg').value),
             invert=bool(self.get_parameter('invert_lidar').value),
             max_range=float(self.get_parameter('track_max_range').value),
             cam_window_deg=float(self.get_parameter('track_window_deg').value),
             gate=float(self.get_parameter('track_gate').value),
-            max_missed=int(self.get_parameter('track_max_missed').value))
+            max_missed=int(self.get_parameter('track_max_missed').value),
+            visibility_age=bool(self.get_parameter('track_visibility_age').value),
+            cam_fov_deg=float(self.get_parameter('track_camera_fov_deg').value))
         self.use_tracker = bool(self.get_parameter('lidar_track').value)
         self.n_cam = 0
 

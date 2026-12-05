@@ -35,7 +35,7 @@ class ConeTracker:
     def __init__(self, yaw_offset_deg=-1.0, invert=False, min_range=0.15, max_range=2.0,
                  split_dist=0.10, max_width=0.25, cam_window_deg=25.0, cam_tol=0.6,
                  gate=0.30, max_missed=5, drop_x=-0.2, cam_max_age=40, merge_dist=0.25, self_box_x=0.35, self_box_y=0.12,
-                 cam_max_ratio=1.15):
+                 cam_max_ratio=1.15, cam_fov_deg=69.0, visibility_age=False):
         self.yaw = math.radians(yaw_offset_deg)
         self.invert = invert
         self.min_range = min_range        # m, closer = own car
@@ -53,6 +53,10 @@ class ConeTracker:
         # than the LiDAR candidate is another cone behind it (04.12.: far yellow took the cluster of the near red
         # cone -> red became yellow). 0 = off (old behaviour).
         self.cam_max_ratio = cam_max_ratio
+        self.cam_half_fov = math.radians(cam_fov_deg)*0.5
+        self.visibility_age = visibility_age
+        self.scan_updates = 0
+        self.last_camera_scan = 0
         self.self_box_x = self_box_x      # own car / LiDAR mount: |x| < box_x and |y| < box_y ignored
         self.self_box_y = self_box_y
         self.tracks = []
@@ -106,6 +110,7 @@ class ConeTracker:
         return cands
 
     def update_scan(self, angle_min, angle_inc, range_min, range_max, ranges):
+        self.scan_updates += 1
         self.candidates = self.clusters(angle_min, angle_inc, range_min, range_max, ranges)
         free = list(self.candidates)
         for tr in sorted(self.tracks, key=lambda t: t.x * t.x + t.y * t.y):
@@ -140,8 +145,16 @@ class ConeTracker:
         Returns the cones for the driver: list of (color, x, y, confidence).
         Matching is global and unique: every LiDAR candidate gets at most one camera cone,
         best angle match first (so a wall cone next to a slalom cone cannot steal its colour)."""
+        new_scan = self.scan_updates != self.last_camera_scan
+        self.last_camera_scan = self.scan_updates
         for tr in self.tracks:
-            tr.cam_age += 1
+            in_view = tr.x > 0.0 and abs(math.atan2(tr.y,tr.x)) < self.cam_half_fov
+            # Outside-view camera absence is not a failed observation when a new
+            # scan still supports the track. Without scans, aging remains bounded.
+            if not self.visibility_age or in_view or not new_scan or tr.missed:
+                tr.cam_age += 1
+            else:
+                tr.cam_age = 0
         out = []
         best = {}          # camera cone i -> (angle diff, candidate j): only its BEST candidate counts
         for i, (color, x, y) in enumerate(cones):

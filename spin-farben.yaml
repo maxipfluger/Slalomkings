@@ -1,4 +1,5 @@
 # Blue-cone circle + colour slalom: bash car_scripts/run_driver.sh spin-farben.yaml
+# Start fusion with: bash car_scripts/start_yolo.sh spin-farben.yaml
 driver:
   ros__parameters:
     side_rule: color
@@ -12,3 +13,7 @@ driver:
     spin_time_s: 5.0
     spin_throttle: 0.3
     spin_dir: left
+cone_fusion:
+  ros__parameters:
+    track_visibility_age: true
+    track_camera_fov_deg: 69.0

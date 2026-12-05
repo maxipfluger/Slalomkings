@@ -1,5 +1,6 @@
 # Colour slalom (04.12.): bash car_scripts/run_driver.sh farben.yaml
-# yellow -> pass on the left, red -> pass on the right, same colour twice -> straight. Pink = stop.
+# yellow -> left, red -> right, same colour -> same passing side. Pink = stop.
+# Start fusion with: bash car_scripts/start_yolo.sh farben.yaml
 # n_cones 0 = red never counts as pink (04.12.: YOLO saw pink correctly, the counter was off)
 driver:
   ros__parameters:
@@ -10,3 +11,7 @@ driver:
     far_side_y: 1.2
     color_search_steer: 1.0
     lidar_yaw_deg: -1.0
+cone_fusion:
+  ros__parameters:
+    track_visibility_age: true
+    track_camera_fov_deg: 69.0
