@@ -1,5 +1,8 @@
 # Color-side confirmation: first incremental repair
 
+This is the historical record for commit `e2da1b8`. Subsequent target/count and
+Fusion changes are documented in [color_target_passes.md](color_target_passes.md).
+
 This development change addresses isolated label changes on an already selected
 color-slalom target. It is not a deployment-ready claim about real-car reliability.
 The baseline is `a7a3145b38014319c5e4b3e874218582a2652ac9` on

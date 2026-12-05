@@ -16,4 +16,5 @@ driver:
 cone_fusion:
   ros__parameters:
     track_visibility_age: true
+    track_publish_rear: true
     track_camera_fov_deg: 69.0

@@ -1,0 +1,651 @@
+{
+  "date": "2026-12-04",
+  "base_sha": "e2da1b861610cbe09cb5b7f251fd3c469468ddbc",
+  "branch": "color-slalom-optimization",
+  "source_sha256": {
+    "slalom/slalom/driver.py": "b3c81766521660c3bb586ffffbfecfe1377625ac21075848def61a25028e92ce",
+    "slalom/slalom/fusion.py": "4b11b067ab244fb51f2a02b485523d4f2cf5b1dece5fed981309dded29b92e09",
+    "slalom/slalom/tracker.py": "408c36782abd584a70bfabb066f91bc1fd24b01aa9ddc9e0a7642e634d6a26fa",
+    "slalom/test/test_driver_color.py": "d1bc0a1e52120c8c04db3b9169f0eebb9988621229e325b0ccc731c6aa096151",
+    "slalom/test/test_driver_color_pass.py": "55ee5fd73bc508c75b217cbf21a9e951ea8bff392122ddbe6e221ad4a97b52c5",
+    "slalom/test/test_sim_color_fusion.py": "2dec2b91ea6a28801bab3ac968773b07fab379204ef6b2620a24a81021b11ce7",
+    "slalom/test/test_sim_spin.py": "bf1b651028a9f1f5ecd02e71fd00a9832d5a2808ca61c1eaa4a6d0e62de9b233",
+    "slalom/test/test_tracker_visibility.py": "7d52295cbb10dabbdef033c7ca2a636a4362dbf56835a76a739c508ac5b5c9f8",
+    "slalom/test/test_fusion_color_config.py": "e59c69b7aaedc586132f648a340a6221d7b87bd4fad140fd050b597c3650d22c",
+    "farben.yaml": "0e76193a64f8f69e88fd49b26bbfd0f2dffb46023666638ae07494a68d2a0cc3",
+    "spin-farben.yaml": "b20d96527070d0d721bae3d5347fae4d2b20338bda5a766059054133f6f56eba",
+    "car_scripts/start_yolo.sh": "c87fe8863c0a6b55308163e4e8d679d207248c013d2eebcedbb6415565675007",
+    "slalom/package.xml": "4a439d6c66b568cb81bf8a726bdbc4ee5850d127e532051f110096cea865dd68"
+  },
+  "ros_environment": "Humble / Ubuntu 22.04 / Python 3.10.12 / pytest 6.2.5",
+  "isolation": "Loopback-only network namespace, read-only source, isolated build/install/logs",
+  "initial_geometric_regressions": {
+    "tests": 25,
+    "failures": 21,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 4,
+    "seconds": 7.433,
+    "failed_tests": [
+      "test.test_driver_color_pass.test_stationary_occlusion_is_not_a_pass",
+      "test.test_driver_color_pass.test_repeated_reappearance_of_stationary_target_is_not_recounted",
+      "test.test_driver_color_pass.test_same_target_distance_jump_is_not_a_pass",
+      "test.test_driver_color_pass.test_far_visible_target_cannot_replace_hidden_near_target",
+      "test.test_driver_color_pass.test_forward_to_rear_crossing_counts_once[0-1]",
+      "test.test_driver_color_pass.test_forward_to_rear_crossing_counts_once[3--1]",
+      "test.test_driver_color_pass.test_recently_passed_target_reappearing_just_ahead_is_ignored",
+      "test.test_driver_color_pass.test_crossing_on_wrong_side_does_not_count",
+      "test.test_driver_color_pass.test_tiny_position_noise_without_approach_progress_does_not_count",
+      "test.test_driver_color_pass.test_mixed_sequences_count_each_geometric_pass[colors0]",
+      "test.test_driver_color_pass.test_mixed_sequences_count_each_geometric_pass[colors1]",
+      "test.test_driver_color_pass.test_mixed_sequences_count_each_geometric_pass[colors2]",
+      "test.test_driver_color_pass.test_mixed_sequences_count_each_geometric_pass[colors3]",
+      "test.test_driver_color_pass.test_mixed_sequences_count_each_geometric_pass[colors4]",
+      "test.test_driver_color_pass.test_mixed_sequences_count_each_geometric_pass[colors5]",
+      "test.test_driver_color_pass.test_mixed_sequences_count_each_geometric_pass[colors6]",
+      "test.test_driver_color_pass.test_three_real_passes_enable_pink_stop",
+      "test.test_driver_color_pass.test_loss_hold_then_stop_and_recovery_without_false_pass",
+      "test.test_driver_color_pass.test_tracker_publishes_short_rear_track_for_pass_confirmation",
+      "test.test_driver_color_pass.test_driver_sends_zero_for_fresh_empty_messages",
+      "test.test_driver_color_pass.test_driver_stops_when_near_target_is_lost_even_with_live_messages"
+    ]
+  },
+  "initial_visibility_regressions": {
+    "tests": 4,
+    "failures": 1,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 3,
+    "seconds": 0.425,
+    "failed_tests": [
+      "test.test_tracker_visibility.test_lidar_confirmed_track_outside_camera_view_is_retained"
+    ]
+  },
+  "initial_camera_only_regression": {
+    "tests": 1,
+    "failures": 1,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 0,
+    "seconds": 5.11,
+    "failed_tests": [
+      "test.test_driver_color_pass.test_camera_only_slalom_cannot_start_or_steal_a_target"
+    ]
+  },
+  "targeted": {
+    "tests": 108,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 108,
+    "seconds": 11.973,
+    "failed_tests": []
+  },
+  "full_before_clock_correction": [
+    {
+      "tests": 147,
+      "failures": 2,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 145,
+      "seconds": 125.558,
+      "failed_tests": [
+        "slalom.test.test_sim_spin.test_spin_is_two_full_turns",
+        "slalom.test.test_sim_spin.test_slalom_after_spin"
+      ]
+    },
+    {
+      "tests": 147,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 147,
+      "seconds": 108.801,
+      "failed_tests": []
+    },
+    {
+      "tests": 147,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 147,
+      "seconds": 108.508,
+      "failed_tests": []
+    }
+  ],
+  "spin_after_clock": {
+    "tests": 6,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 6,
+    "seconds": 53.678,
+    "failed_tests": []
+  },
+  "full_after_clock_correction": [
+    {
+      "tests": 147,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 147,
+      "seconds": 106.664,
+      "failed_tests": []
+    },
+    {
+      "tests": 147,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 147,
+      "seconds": 102.721,
+      "failed_tests": []
+    },
+    {
+      "tests": 147,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 147,
+      "seconds": 103.925,
+      "failed_tests": []
+    }
+  ],
+  "genai": {
+    "tests": 53,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 3,
+    "passed": 50,
+    "seconds": 2.021,
+    "failed_tests": []
+  },
+  "default_tracker_replay": {
+    "scans": 3555,
+    "camera_frames": 3812,
+    "outputs": 3808,
+    "all_default_outputs_equal": true
+  },
+  "alternate_driver_comparison": {
+    "alternate_synthetic_frames_equal": 10000,
+    "historical_fused_frames_equal": 3812,
+    "historical_active_frames": 417,
+    "note": "Open-loop standard-slalom inputs, no run labels or closed-loop trajectory claim",
+    "theoretical_regular_cadence_confirmation": [
+      {
+        "hz": 11,
+        "window": 2,
+        "side_change_after_s": 0.09090909090909091,
+        "steering_by_frame": [
+          0.4256544485241243,
+          -0.4256544485241243
+        ]
+      },
+      {
+        "hz": 11,
+        "window": 3,
+        "side_change_after_s": 0.18181818181818182,
+        "steering_by_frame": [
+          0.4256544485241243,
+          0.4256544485241243,
+          -0.4256544485241243
+        ]
+      },
+      {
+        "hz": 20,
+        "window": 2,
+        "side_change_after_s": 0.05,
+        "steering_by_frame": [
+          0.4256544485241243,
+          -0.4256544485241243
+        ]
+      },
+      {
+        "hz": 20,
+        "window": 3,
+        "side_change_after_s": 0.1,
+        "steering_by_frame": [
+          0.4256544485241243,
+          0.4256544485241243,
+          -0.4256544485241243
+        ]
+      }
+    ],
+    "driver_sha256": {
+      "baseline": "f7c82d64176f7ccae4c50d9cc023a267d11876bf883494d3dd2db04131355ae2",
+      "fixed": "b3c81766521660c3bb586ffffbfecfe1377625ac21075848def61a25028e92ce"
+    }
+  },
+  "fused_model": {
+    "before": 10,
+    "after": 16,
+    "total": 16,
+    "probe_python": "Windows CPython 3.11.14",
+    "cases": [
+      {
+        "source": "after",
+        "colors": [
+          0,
+          0
+        ],
+        "hz": 11,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 2,
+        "sides": [
+          "left",
+          "left"
+        ],
+        "closest": 0.4660396240886298,
+        "endpoint_distance": 0.6994169594563081,
+        "seconds": 13.47
+      },
+      {
+        "source": "after",
+        "colors": [
+          0,
+          0
+        ],
+        "hz": 20,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 2,
+        "sides": [
+          "left",
+          "left"
+        ],
+        "closest": 0.4654666870001286,
+        "endpoint_distance": 0.7431048642761818,
+        "seconds": 13.31
+      },
+      {
+        "source": "after",
+        "colors": [
+          3,
+          3
+        ],
+        "hz": 11,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 2,
+        "sides": [
+          "right",
+          "right"
+        ],
+        "closest": 0.4660396240886298,
+        "endpoint_distance": 0.6994169594563088,
+        "seconds": 13.47
+      },
+      {
+        "source": "after",
+        "colors": [
+          3,
+          3
+        ],
+        "hz": 20,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 2,
+        "sides": [
+          "right",
+          "right"
+        ],
+        "closest": 0.4654666870001281,
+        "endpoint_distance": 0.7431048642761823,
+        "seconds": 13.31
+      },
+      {
+        "source": "after",
+        "colors": [
+          0,
+          3
+        ],
+        "hz": 11,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 2,
+        "sides": [
+          "left",
+          "right"
+        ],
+        "closest": 0.29543869791959215,
+        "endpoint_distance": 0.745262480539171,
+        "seconds": 15.47
+      },
+      {
+        "source": "after",
+        "colors": [
+          0,
+          3
+        ],
+        "hz": 20,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 2,
+        "sides": [
+          "left",
+          "right"
+        ],
+        "closest": 0.3008871962234898,
+        "endpoint_distance": 0.7502385654549273,
+        "seconds": 15.11
+      },
+      {
+        "source": "after",
+        "colors": [
+          3,
+          0
+        ],
+        "hz": 11,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 2,
+        "sides": [
+          "right",
+          "left"
+        ],
+        "closest": 0.2954386979195916,
+        "endpoint_distance": 0.7452624805391688,
+        "seconds": 15.47
+      },
+      {
+        "source": "after",
+        "colors": [
+          3,
+          0
+        ],
+        "hz": 20,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 2,
+        "sides": [
+          "right",
+          "left"
+        ],
+        "closest": 0.30088719622349597,
+        "endpoint_distance": 0.7502385654549385,
+        "seconds": 15.11
+      },
+      {
+        "source": "after",
+        "colors": [
+          0,
+          3,
+          0
+        ],
+        "hz": 11,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 3,
+        "sides": [
+          "left",
+          "right",
+          "left"
+        ],
+        "closest": 0.23906363487525906,
+        "endpoint_distance": 0.7818922817532507,
+        "seconds": 23.47
+      },
+      {
+        "source": "after",
+        "colors": [
+          0,
+          3,
+          0
+        ],
+        "hz": 20,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 3,
+        "sides": [
+          "left",
+          "right",
+          "left"
+        ],
+        "closest": 0.25369425391556066,
+        "endpoint_distance": 0.7560452962294525,
+        "seconds": 21.91
+      },
+      {
+        "source": "after",
+        "colors": [
+          3,
+          3,
+          0
+        ],
+        "hz": 11,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 3,
+        "sides": [
+          "right",
+          "right",
+          "left"
+        ],
+        "closest": 0.39254181161626267,
+        "endpoint_distance": 0.7439478085593341,
+        "seconds": 20.11
+      },
+      {
+        "source": "after",
+        "colors": [
+          3,
+          3,
+          0
+        ],
+        "hz": 20,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 3,
+        "sides": [
+          "right",
+          "right",
+          "left"
+        ],
+        "closest": 0.3938559938715401,
+        "endpoint_distance": 0.7543934602125889,
+        "seconds": 19.91
+      },
+      {
+        "source": "after",
+        "colors": [
+          0,
+          3,
+          3
+        ],
+        "hz": 11,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 3,
+        "sides": [
+          "left",
+          "right",
+          "right"
+        ],
+        "closest": 0.29543869791959215,
+        "endpoint_distance": 0.7021495673993903,
+        "seconds": 20.29
+      },
+      {
+        "source": "after",
+        "colors": [
+          0,
+          3,
+          3
+        ],
+        "hz": 20,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 3,
+        "sides": [
+          "left",
+          "right",
+          "right"
+        ],
+        "closest": 0.3008871962234898,
+        "endpoint_distance": 0.7203501561084283,
+        "seconds": 20.01
+      },
+      {
+        "source": "after",
+        "colors": [
+          0,
+          3,
+          0,
+          3,
+          0
+        ],
+        "hz": 11,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 5,
+        "sides": [
+          "left",
+          "right",
+          "left",
+          "right",
+          "left"
+        ],
+        "closest": 0.22457361824379404,
+        "endpoint_distance": 0.7724277402800841,
+        "seconds": 36.92
+      },
+      {
+        "source": "after",
+        "colors": [
+          0,
+          3,
+          0,
+          3,
+          0
+        ],
+        "hz": 20,
+        "checks_ok": true,
+        "state": "DONE",
+        "passed": 5,
+        "sides": [
+          "left",
+          "right",
+          "left",
+          "right",
+          "left"
+        ],
+        "closest": 0.235490451270377,
+        "endpoint_distance": 0.7735273367171298,
+        "seconds": 35.410000000000004
+      }
+    ]
+  },
+  "spin_clock_probe": [
+    {
+      "source": "original",
+      "callback_wall_s": 0.05,
+      "physics_step_s": 0.05,
+      "ticks": 264,
+      "turns": 2.0008049988695356
+    },
+    {
+      "source": "original",
+      "callback_wall_s": 0.1,
+      "physics_step_s": 0.05,
+      "ticks": 132,
+      "turns": 1.0004024994347687
+    },
+    {
+      "source": "modified",
+      "callback_wall_s": 0.05,
+      "physics_step_s": 0.05,
+      "ticks": 264,
+      "turns": 2.0008049988695356
+    },
+    {
+      "source": "modified",
+      "callback_wall_s": 0.1,
+      "physics_step_s": 0.05,
+      "ticks": 132,
+      "turns": 1.0004024994347687
+    }
+  ],
+  "exploratory_legacy_model": [
+    {
+      "source": "original",
+      "hz": 11,
+      "state": "SEARCH",
+      "passed": 5,
+      "sides": [
+        "left",
+        "right",
+        "right",
+        "right",
+        "left"
+      ],
+      "closest": 0.18397874165752034,
+      "x": 3.3966313855022787,
+      "endpoint_distance": 5.8158791246234305
+    },
+    {
+      "source": "original",
+      "hz": 20,
+      "state": "DONE",
+      "passed": 4,
+      "sides": [
+        "left",
+        "left",
+        "left",
+        "right",
+        "right"
+      ],
+      "closest": 0.45319445691647253,
+      "x": 8.527036648931281,
+      "endpoint_distance": 0.7440610111481112
+    },
+    {
+      "source": "modified",
+      "hz": 11,
+      "state": "SEARCH",
+      "passed": 5,
+      "sides": [
+        "left",
+        "right",
+        "right",
+        "right",
+        "left"
+      ],
+      "closest": 0.18397874165752034,
+      "x": 3.3966313855022787,
+      "endpoint_distance": 5.8158791246234305
+    },
+    {
+      "source": "modified",
+      "hz": 20,
+      "state": "DONE",
+      "passed": 4,
+      "sides": [
+        "left",
+        "left",
+        "left",
+        "right",
+        "right"
+      ],
+      "closest": 0.45319445691647253,
+      "x": 8.527036648931281,
+      "endpoint_distance": 0.7440610111481112
+    }
+  ],
+  "unmodified_checkouts_preserved": true,
+  "jazzy_tested": false,
+  "real_car_tested": false,
+  "raw_yolo_tested": false,
+  "real_success_rate_improvement_claimed": false,
+  "remaining": [
+    "Pink pass-count gate",
+    "Persistent and first-close color errors",
+    "Timestamp-stale scans",
+    "Global identity after large pose changes",
+    "Vehicle calibration and actual collision clearance"
+  ],
+  "executed_test_source_before_eof_cleanup": {
+    "slalom/test/test_sim_color_fusion.py": "644368bcd0e6dd832a87d45d57915cfdc228fe8b44f1d46adc391a952213e934"
+  },
+  "test_eof_cleanup_preserves_identical_ast": true
+}

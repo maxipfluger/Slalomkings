@@ -28,6 +28,14 @@ def feed(brain, color, x, frames=1):
     return value
 
 
+def pass_cone(brain, color):
+    side = 1 if color == Y else -1
+    for x,y in [(1.5,0.0),(1.3,-0.08),(1.1,-0.16),(0.9,-0.24),
+                (0.7,-0.32),(0.5,-0.4),(0.3,-0.5),(0.1,-0.5),
+                (-0.05,-0.5),(-0.1,-0.5)]:
+        brain.update([(color,x,y*side)])
+
+
 @pytest.mark.parametrize('color,wrong,side', [(Y, R, 1), (R, Y, -1)])
 def test_single_far_color_error_keeps_confirmed_side(color, wrong, side):
     brain = make_brain()
@@ -60,6 +68,7 @@ def test_first_close_observation_retains_immediate_response(color, side):
 def test_confirmed_close_side_is_not_changed_by_later_labels(color, wrong, side):
     brain = make_brain()
     feed(brain, color, 1.2, 10)
+    feed(brain, color, 1.0)
     feed(brain, wrong, 0.8, 20)
     assert brain.side == side
 
@@ -111,31 +120,31 @@ def test_lock_boundary_interrupts_opposite_color_evidence():
 def test_target_handoffs_keep_color_rule(colors):
     brain = make_brain()
     for index, color in enumerate(colors):
-        feed(brain, color, 2.0, 5)
+        pass_cone(brain, color)
         assert brain.side == (1 if color == Y else -1)
-        assert brain.passed == index
-        feed(brain, color, 0.8, 10)
+        assert brain.passed == index+1
 
 
 def test_next_target_does_not_inherit_unconfirmed_color():
     brain = make_brain()
     feed(brain, Y, 1.2, 10)
     feed(brain, R, 1.2)  # Unconfirmed red belongs to the old target.
-    feed(brain, Y, 0.8, 10)
-    feed(brain, R, 2.0, 5)
+    feed(brain, Y, 1.3)
+    pass_cone(brain, Y)
+    feed(brain, R, 1.5, 5)
     assert brain.passed == 1 and brain.side == -1
-    feed(brain, Y, 2.0)  # First contrary observation for the new red target.
+    feed(brain, Y, 1.5)  # First contrary observation for the new red target.
     assert brain.side == -1
 
 
-def test_abandoned_target_does_not_lock_reacquired_close_target():
+def test_distant_reacquisition_waits_for_target_identity():
     brain = make_brain()
     feed(brain, Y, 2.0, 10)
     for _ in range(brain.pink_hold + 1):
         brain.update([])
     assert brain.state == 'SEARCH' and brain.passed == 0
-    feed(brain, R, 0.8)
-    assert brain.side == -1
+    assert feed(brain, R, 0.8) is None
+    assert brain.side == 1
 
 
 def test_start_clears_unconfirmed_color():
@@ -152,8 +161,7 @@ def test_start_clears_unconfirmed_color():
 def test_mixed_course_stops_at_pink_and_stays_done():
     brain = make_brain()
     for color in [Y,R,R]:
-        feed(brain, color, 2.0, 5)
-        feed(brain, color, 0.8, 10)
+        pass_cone(brain, color)
     feed(brain, P, 2.0, 20)
     assert feed(brain, P, 0.6) is None
     assert brain.passed == 3 and brain.state == 'DONE'
@@ -183,6 +191,7 @@ def test_spin_breaks_unconfirmed_color_evidence():
     feed(brain, R, 1.2)
     assert brain.spin_step([(Cone.BLUE,0.8,0.0)], 1.0) is not None
     assert brain.spin_step([], 1.2) is None
+    feed(brain, Y, 1.2)
     feed(brain, R, 1.2)
     assert brain.side == 1 and brain.spins == 1
 

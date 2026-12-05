@@ -19,7 +19,7 @@ Side rule (parameter side_rule, 04.12.)
   'alternate' (default): only yellow cones, left/right alternating (the normal slalom)
   'color'              : yellow AND red cones are slalom cones, the colour gives the side:
                          yellow -> pass on the left, red -> pass on the right.
-                         Same colour twice -> same side twice = straight between them.
+                         Same colour twice -> same side twice, with an offset goal at each cone.
                          n_cones > 0: after that many passed cones a red cone counts as
                          pink (YOLO sometimes sees the pink stop cone as red).
 
@@ -56,8 +56,9 @@ class SlalomBrain:
                  spin_enable=False, spin_color=Cone.BLUE, spin_max_x=1.0, spin_max_y=1.0, spin_frames=3,
                  spin_time_s=20.0, spin_steer=1.0, spin_dir='left', spin_rearm_s=3.0,
                  side_rule='alternate', color_lock_x=0.9, n_cones=0, color_pass_x=0.0, color_search_steer=0.0,
-                 color_confirm_frames=2):
-        self.color_pass_x = color_pass_x              # m, color mode: cone closer than this ahead counts as passed (0 = off)
+                 color_confirm_frames=2, color_target_gate=0.30, color_pass_min_progress=0.30,
+                 color_search_s=3.0, color_acquire_fov_deg=69.0):
+        self.color_pass_x = color_pass_x              # m, color-mode pass plane; 0 = cone must move behind the vehicle origin
         self.color_search_steer = color_search_steer  # color mode: steering while searching after a pass (0 = search_steer)
         if side_rule not in ('alternate', 'color'):
             raise ValueError(f"side_rule must be 'alternate' or 'color', not {side_rule!r}")
@@ -65,6 +66,17 @@ class SlalomBrain:
         if isinstance(color_confirm_frames, bool) or not isinstance(color_confirm_frames, int) or color_confirm_frames < 1:
             raise ValueError('color_confirm_frames must be a positive integer')
         self.color_confirm_frames = color_confirm_frames
+        if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or v <= 0.0
+               for v in (color_target_gate,color_pass_min_progress)):
+            raise ValueError('color target gate and minimum progress must be positive and finite')
+        self.color_target_gate = color_target_gate
+        self.color_pass_min_progress = color_pass_min_progress
+        if isinstance(color_search_s,bool) or not isinstance(color_search_s,(int,float)) or not math.isfinite(color_search_s) or color_search_s < 0.0:
+            raise ValueError('color_search_s must be nonnegative and finite')
+        self.color_search_s = color_search_s
+        if not math.isfinite(color_acquire_fov_deg) or not 0.0 < color_acquire_fov_deg <= 180.0:
+            raise ValueError('color_acquire_fov_deg must be in (0,180]')
+        self.color_acquire_half_fov = math.radians(color_acquire_fov_deg)*0.5
         self.color_lock_x = color_lock_x    # m, closer than this the side of the cone is kept (no flicker)
         self.n_cones = n_cones              # number of slalom cones (only color mode, 0 = unknown)
         # SPIN: a close blue cone -> 2 full turns (spin_time_s), see spin_step()
@@ -128,6 +140,13 @@ class SlalomBrain:
         self.color_for = -1            # color mode: pass count for which the side was set from the colour
         self.color_candidate = None
         self.color_seen = 0
+        self.color_target = None
+        self.color_target_start_x = 0.0
+        self.color_target_misses = 0
+        self.color_behind_frames = 0
+        self.color_retired = None
+        self.color_search_left = 0.0
+        self.color_recovery_side = self.first_side
 
     def start(self):
         self.reset()
@@ -166,6 +185,10 @@ class SlalomBrain:
             self.spin_armed = True          # blue cone out of sight long enough -> ready for the next one
         if self.spin_seen >= self.spin_frames:
             self.color_candidate, self.color_seen = None, 0
+            self.color_target = None  # a full turn invalidates frame-to-frame position association
+            self.color_retired = None
+            self.color_search_left = 0.0
+            self.color_for = -1
             self.spin_prev = self.state if self.state in ('APPROACH', 'SEARCH') else 'APPROACH'
             self.state = 'SPIN'
             self.spin_t0 = now
@@ -198,12 +221,79 @@ class SlalomBrain:
         if self.color_seen >= self.color_confirm_frames:
             self.side = 1 if color == Cone.YELLOW else -1
 
-    def update(self, cones):
+    def observe_color_target(self, cones, colors, dt):
+        """Return the associated target and whether motion must wait for evidence.
+
+        This is local position continuity, not a globally persistent physical ID.
+        A pass needs approach progress, correct lateral clearance and two accepted
+        observations past the pass plane. Missing or distant detections cannot pass.
+        After a confirmed pass, recovery towards the cone line is time bounded.
+        """
+        points = [(x,y,c) for c,x,y in cones if c in colors and math.isfinite(x) and math.isfinite(y)]
+        if self.color_retired is not None:
+            rx,ry = self.color_retired
+            near = [p for p in points if math.hypot(p[0]-rx,p[1]-ry) <= self.color_target_gate]
+            if near:
+                p = min(near,key=lambda p:math.hypot(p[0]-rx,p[1]-ry))
+                self.color_retired = rx,ry = p[:2]
+            points = [p for p in points if math.hypot(p[0]-rx,p[1]-ry) > self.color_target_gate]
+        if self.color_target is None:
+            forward = [p for p in points if p[0] > max(0.0,self.color_pass_x)
+                       and abs(math.atan2(p[1],p[0])) <= self.color_acquire_half_fov]
+            if not forward:
+                if self.color_search_left > 0.0:
+                    self.color_search_left = max(0.0,self.color_search_left-dt)
+                    return [],False
+                return [],True
+            p = min(forward)
+            self.color_target = p[:2]
+            self.color_target_start_x = p[0]
+            self.color_target_misses = self.color_behind_frames = 0
+            self.color_retired = None
+            self.color_search_left = 0.0
+            self.color_for = -1
+            return [p],False
+        tx,ty = self.color_target
+        near = [p for p in points if math.hypot(p[0]-tx,p[1]-ty) <= self.color_target_gate + 1e-6]
+        if not near:
+            self.color_target_misses += 1
+            self.color_behind_frames = 0
+            hold = self.hold_frames if tx < self.pass_max_x else self.pink_hold
+            return [],self.color_target_misses > hold
+        p = min(near,key=lambda p:math.hypot(p[0]-tx,p[1]-ty))
+        x,y,_ = p
+        self.color_target = x,y
+        self.color_target_start_x = max(self.color_target_start_x,x)
+        self.color_target_misses = 0
+        if x > self.color_pass_x:
+            self.color_behind_frames = 0
+            return [p],False
+        valid = (self.color_target_start_x-x >= self.color_pass_min_progress
+                 and -self.side*y > 0.0
+                 and self.since_pass >= self.pass_cooldown)
+        self.color_behind_frames = self.color_behind_frames+1 if valid else 0
+        if not valid:
+            return [],True
+        if self.color_behind_frames < 2:
+            return [p],False
+        self.passed += 1
+        self.since_pass = 0
+        self.color_retired = self.color_target
+        self.color_target = None
+        self.color_search_left = self.color_search_s
+        self.color_recovery_side = -self.side
+        self.last_x = None
+        self.missing = 0
+        self.lost_dir = 0
+        # Exclude the retired target before selecting another visible cone.
+        return self.observe_color_target(cones,colors,dt)
+
+    def update(self, cones, dt=0.09):
         """cones: list of (color, x, y). Returns steering -1..1 (positive = left) or None = stop."""
         if self.state in ('IDLE', 'DONE'):
             return None
         self.since_pass += 1
-        can_pass = (self.last_x is not None and self.last_x < self.pass_max_x
+        can_pass = (not self.color_sides and self.last_x is not None and self.last_x < self.pass_max_x
                     and self.since_pass >= self.pass_cooldown)
 
         # slalom cones: (x, y, colour). Normal slalom: only yellow. Color mode: yellow + red.
@@ -211,6 +301,10 @@ class SlalomBrain:
         slalom_cols = (Cone.YELLOW, Cone.RED) if self.color_sides and not red_is_pink else (Cone.YELLOW,)
         pink_cols = (Cone.PINK, Cone.RED) if red_is_pink else (Cone.PINK,)
         yellow = sorted([(x, y, c) for c, x, y in cones if c in slalom_cols and x > 0.0])
+        color_wait = False
+        if self.color_sides:
+            elapsed = min(0.5,dt) if math.isfinite(dt) and dt > 0.0 else 0.09
+            yellow,color_wait = self.observe_color_target(cones,slalom_cols,elapsed)
         pink = [(x, y) for c, x, y in cones if c in pink_cols and x > 0.0] if self.passed >= self.pink_after else []
         self.pink_recent = 30 if pink else max(0, self.pink_recent - 1)
         ahead = [(x, y) for x, y in pink if abs(y) < self.pink_max_y]
@@ -221,21 +315,23 @@ class SlalomBrain:
             if self.pink_close == 0 and self.end_phase:   # close pink vanished (below the camera view) -> we are there
                 self.state = 'DONE'
                 return None
-        if self.color_sides and self.color_pass_x > 0.0:   # color mode: cone almost beside us = passed -> turn to the next one now
-            yellow = [t for t in yellow if t[0] > self.color_pass_x]
-        if self.since_pass < self.ignore_frames:   # just passed -> do not chase the passed cone again
+        if not self.color_sides and self.since_pass < self.ignore_frames:   # color mode excludes its retired target explicitly
             yellow = [t for t in yellow if t[0] > self.pass_max_x]
 
         # pink cone close and no yellow cone in front of it -> stop
         if ahead:
             px, py = min(ahead)
-            if px < self.stop_dist and (not yellow or yellow[0][0] > px):
+            if px < self.stop_dist and (not yellow or yellow[0][0] <= 0.0 or yellow[0][0] > px):
                 self.state = 'DONE'
                 return None
 
+        if self.color_sides and color_wait and (self.color_target is not None or not pink):
+            self.state = 'SEARCH'
+            return None
+
         if yellow:
             x, y, col = yellow[0]
-            if self.last_x is not None and x > self.last_x + self.new_cone_jump and self.missing < self.hold_frames:
+            if not self.color_sides and self.last_x is not None and x > self.last_x + self.new_cone_jump and self.missing < self.hold_frames:
                 # near cone vanished, only a far one is seen -> could be flicker, confirm over a few updates
                 self.color_candidate, self.color_seen = None, 0
                 self.missing += 1
@@ -255,17 +351,18 @@ class SlalomBrain:
             return self.last_steer
 
         self.color_candidate, self.color_seen = None, 0  # missing targets break consecutive colour evidence
+        if self.color_sides and self.color_target is not None:
+            self.missing += 1  # observe_color_target already bounded this hold by its miss count
+            return self.last_steer
         # yellow cone dropped out for a moment (detection flicker) -> keep the last steering
         # far cone flickers out more often -> wait longer (pink_hold) before searching
         hold = self.hold_frames if (self.last_x is None or self.last_x < self.pass_max_x) else self.pink_hold
-        if self.color_sides and self.color_pass_x > 0.0 and self.last_x is not None and self.last_x < self.color_pass_x + 0.2:
-            hold = 0                        # color mode: the cone was passed on purpose -> do not keep the old steering
         if self.last_x is not None and self.missing < hold:
             self.missing += 1
             return self.last_steer
 
         if pink:                            # last yellow passed -> drive to the pink cone
-            if self.last_x is not None and self.last_x < self.pass_max_x:
+            if not self.color_sides and self.last_x is not None and self.last_x < self.pass_max_x:
                 # the last yellow cone just left the view -> count it and first drive straight past it
                 self.side = -self.side
                 self.passed += 1
@@ -316,7 +413,9 @@ class SlalomBrain:
             return 0.0
         self.side_wait = 0
         if self.color_sides and self.color_search_steer > 0.0:
-            return self.side * self.color_search_steer
+            return self.color_recovery_side * self.color_search_steer
+        if self.color_sides:
+            return self.color_recovery_side * self.search_steer
         return self.side * self.search_steer
 
 
@@ -611,7 +710,11 @@ class Driver(Node):
             n_cones=p('n_cones', 0).value,
             color_pass_x=p('color_pass_x', 0.0).value,
             color_search_steer=p('color_search_steer', 0.0).value,
-            color_confirm_frames=p('color_confirm_frames', 2).value)
+            color_confirm_frames=p('color_confirm_frames', 2).value,
+            color_target_gate=p('color_target_gate', 0.30).value,
+            color_pass_min_progress=p('color_pass_min_progress', 0.30).value,
+            color_search_s=p('color_search_s', 3.0).value,
+            color_acquire_fov_deg=p('color_acquire_fov_deg', 69.0).value)
         # wall guard (04.12.): LiDAR sees something close ahead-left -> steer at least wall_guard to the right (and mirrored)
         self.wall_guard = p('wall_guard', 0.0).value          # 0 = off
         self.wall_front = p('wall_box_front', 0.6).value      # m ahead of the LiDAR
@@ -701,24 +804,28 @@ class Driver(Node):
 
     def on_cones(self, msg):
         self.last_msg_time = self.get_clock().now()
+        red_is_pink = self.brain.color_sides and 0 < self.brain.n_cones <= self.brain.passed
+        lidar_colors = ((Cone.YELLOW,) if red_is_pink else (Cone.YELLOW,Cone.RED)) if self.brain.color_sides else ()
         cones = [(c.color, c.x, c.y) for c in msg.cones
-                 if not (self.far_side_y > 0.0 and self.brain.color_sides and c.confidence < 0.9 and abs(c.y) > self.far_side_y)]
+                 if not (self.far_side_y > 0.0 and self.brain.color_sides and c.confidence < 0.9 and abs(c.y) > self.far_side_y)
+                 and not (c.color in lidar_colors and c.confidence < 0.9)]
         now = self.last_msg_time.nanoseconds * 1e-9
         dt = 0.09 if self.last_cones_t is None else min(0.5, max(0.0, now - self.last_cones_t))
         self.last_cones_t = now
         try:
             steer = self.brain.spin_step(cones, now)
             if steer is None:
-                steer = self.brain.update(cones, dt) if self.mode == 'track' else self.brain.update(cones)
+                steer = self.brain.update(cones, dt)
         except Exception as e:                       # never keep driving with a broken brain
             self.get_logger().error(f'BRAIN ERROR {e!r} -> stop')
             self.brain.stop()
             steer = None
         self.log_state()
         if steer is None:
-            if self.zeros_to_send:
+            if self.zeros_to_send or self.brain.state not in ('IDLE','DONE'):
                 self.send(0.0, 0.0)
-                self.zeros_to_send -= 1
+                if self.zeros_to_send:
+                    self.zeros_to_send -= 1
             return
         self.zeros_to_send = 5              # if we stop later, send a few zeros
         if self.wall_guard > 0.0 and self.brain.state in ('APPROACH', 'SEARCH') and self.wall:

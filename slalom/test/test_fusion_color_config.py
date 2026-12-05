@@ -17,6 +17,7 @@ def test_fusion_color_configuration(config):
     node=ConeFusionNode()
     try:
         assert node.tracker.visibility_age is bool(config)
+        assert node.tracker.publish_rear is bool(config)
     finally:
         node.destroy_node()
         rclpy.shutdown()

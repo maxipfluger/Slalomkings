@@ -35,7 +35,7 @@ class ConeTracker:
     def __init__(self, yaw_offset_deg=-1.0, invert=False, min_range=0.15, max_range=2.0,
                  split_dist=0.10, max_width=0.25, cam_window_deg=25.0, cam_tol=0.6,
                  gate=0.30, max_missed=5, drop_x=-0.2, cam_max_age=40, merge_dist=0.25, self_box_x=0.35, self_box_y=0.12,
-                 cam_max_ratio=1.15, cam_fov_deg=69.0, visibility_age=False):
+                 cam_max_ratio=1.15, cam_fov_deg=69.0, visibility_age=False, publish_rear=False):
         self.yaw = math.radians(yaw_offset_deg)
         self.invert = invert
         self.min_range = min_range        # m, closer = own car
@@ -55,6 +55,7 @@ class ConeTracker:
         self.cam_max_ratio = cam_max_ratio
         self.cam_half_fov = math.radians(cam_fov_deg)*0.5
         self.visibility_age = visibility_age
+        self.publish_rear = publish_rear
         self.scan_updates = 0
         self.last_camera_scan = 0
         self.self_box_x = self_box_x      # own car / LiDAR mount: |x| < box_x and |y| < box_y ignored
@@ -194,7 +195,7 @@ class ConeTracker:
             tr.cam_age = 0
         self._cleanup()
         for t in self.tracks:
-            if t.x > 0.0:
+            if t.x > 0.0 or (self.publish_rear and t.x >= self.drop_x):
                 out.append((t.color, t.x, t.y, 1.0))
         return out
 
