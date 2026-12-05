@@ -27,6 +27,7 @@ import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
+from rosgraph_msgs.msg import Clock
 from slalom_interfaces.msg import Cone
 
 from slalom.sim import Sim
@@ -44,7 +45,9 @@ SPIN_THROTTLE = 0.6         # sim: 0.6 m/s -> 2 turns in ~13 s
 TURNING_RADIUS = 0.63       # sim default (measured on the car in G4)
 SPIN_TIME = 2 * 2 * math.pi * TURNING_RADIUS / SPIN_THROTTLE   # 2 turns in the sim (max_speed 1 m/s)
 TIME_LIMIT = 90.0
+WALL_LIMIT = 180.0
 HIT_DIST = 0.15
+CLOCK_TOPIC = '/it_spin/clock'
 
 RUN_DRIVER = Path(__file__).resolve().parents[2] / 'car_scripts' / 'run_driver.sh'
 CAR_ONLY = {'cones_topic', 'cmd_topic', 'steering_trim'}
@@ -60,11 +63,25 @@ def car_params():
             for arg in ('-p', f'{name}:={value}')]
 
 
+class ClockedSim(Sim):
+    """Advance the driver's clock by the exact step used for bicycle integration."""
+    def __init__(self):
+        super().__init__()
+        self.clock_pub = self.create_publisher(Clock, CLOCK_TOPIC, 10)
+
+    def tick(self):
+        stamp = Clock()
+        ns = (self.ticks + 1) * round(self.dt * 1e9)
+        stamp.clock.sec, stamp.clock.nanosec = divmod(ns, 1_000_000_000)
+        self.clock_pub.publish(stamp)
+        super().tick()
+
+
 @pytest.fixture(scope='module')
 def run():
     rclpy.init(args=['test_sim_spin', '--ros-args', '-p', 'plot:=false', *TOPIC_ARGS],
                domain_id=TEST_DOMAIN)
-    sim = Sim()
+    sim = ClockedSim()
     sim.cones = [(Cone.BLUE, *BLUE)] + [(Cone.YELLOW, x, y) for x, y in YELLOWS] + [(Cone.PINK, *PINK)]
     observer = Node('it_spin_observer')
     cmds = []
@@ -73,7 +90,8 @@ def run():
     executor.add_node(sim)
     executor.add_node(observer)
     params = car_params() + ['-p', 'spin_enable:=true', '-p', f'spin_time_s:={SPIN_TIME:.3f}',
-                             '-p', f'spin_throttle:={SPIN_THROTTLE}', '-p', 'spin_dir:=left']
+                             '-p', f'spin_throttle:={SPIN_THROTTLE}', '-p', 'spin_dir:=left',
+                             '-p', 'use_sim_time:=true', '-r', f'/clock:={CLOCK_TOPIC}']
     driver = subprocess.Popen(
         [sys.executable, '-m', 'slalom.driver', '--ros-args', *TOPIC_ARGS, *params, '-p', 'autostart:=true'],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=DRIVER_ENV)
@@ -81,16 +99,16 @@ def run():
     yaws = []
     moved = stopped = False
     stop_time = None
-    start = time.time()
+    start = time.monotonic()
     try:
-        while time.time() - start < TIME_LIMIT:
+        while sim.ticks * sim.dt < TIME_LIMIT and time.monotonic() - start < WALL_LIMIT:
             executor.spin_once(timeout_sec=0.02)
             yaws.append((len(sim.trace), sim.yaw))   # (trace index, heading)
             if sim.speed > 0.0:
                 moved, stop_time = True, None
             elif moved and stop_time is None:
-                stop_time = time.time()
-            if stop_time is not None and time.time() - stop_time > 1.0:
+                stop_time = time.monotonic()
+            if stop_time is not None and time.monotonic() - stop_time > 1.0:
                 stopped = True
                 break
     finally:
@@ -101,12 +119,14 @@ def run():
             driver.kill()
             log, _ = driver.communicate()
         result = SimpleNamespace(trace=list(sim.trace), cmds=list(cmds), yaws=yaws, moved=moved,
-                                 stopped=stopped, drive_time=time.time() - start,
+                                 stopped=stopped, drive_time=time.monotonic() - start,
+                                 sim_time=sim.ticks * sim.dt,
                                  states=[line for line in log.splitlines() if 'State' in line])
         sim.destroy_node()
         observer.destroy_node()
         rclpy.shutdown()
-    print(f'spin_time_s {SPIN_TIME:.2f}, drive time {result.drive_time:.1f} s, driver states:')
+    print(f'spin_time_s {SPIN_TIME:.2f}, simulated time {result.sim_time:.1f} s, '
+          f'wall time {result.drive_time:.1f} s, driver states:')
     print('\n'.join(result.states))
     return result
 
