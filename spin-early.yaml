@@ -1,0 +1,10 @@
+# Blue cone at the START -> one full circle, then the normal slalom close to the cones (05.12., perfect)
+# bash car_scripts/run_driver.sh spin-early.yaml
+driver:
+  ros__parameters:
+    spin_enable: true
+    spin_time_s: 5.0
+    spin_throttle: 0.3
+    spin_dir: left
+    early_pass_x: 0.4
+    offset: 0.4

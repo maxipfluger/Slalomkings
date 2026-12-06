@@ -55,6 +55,8 @@ class SlalomBrain:
                  search_steer=0.4, wall_dist=1.0, pass_max_x=1.0, pass_cooldown=8, hold_frames=4, ignore_frames=12, clear_frames=25, pink_hold=15, pink_lost_stop=1.0, steer_gain=1.0, min_lookahead=0.0, clear_always=False, side_check=False, side_max_frames=25, pink_after=0, pink_max_y=9.0,
                  spin_enable=False, spin_color=Cone.BLUE, spin_max_x=1.0, spin_max_y=1.0, spin_frames=3,
                  spin_time_s=20.0, spin_steer=1.0, spin_dir='left', spin_rearm_s=3.0,
+                 blue_final=False, spin_delay_s=0.0, spin_min_passed=0, final_max_s=8.0,
+                 blue_mem_s=0.0, mem_speed=0.4, color_guard_x=0.0, spin_pink_count=0, spin_max_s=15.0, blue_min_x=1.4, early_pass_x=0.0,
                  side_rule='alternate', color_lock_x=0.9, n_cones=0, color_pass_x=0.0, color_search_steer=0.0):
         self.color_pass_x = color_pass_x              # m, color mode: cone closer than this ahead counts as passed (0 = off)
         self.color_search_steer = color_search_steer  # color mode: steering while searching after a pass (0 = search_steer)
@@ -74,6 +76,20 @@ class SlalomBrain:
         self.spin_time_s = spin_time_s      # s, duration of the 2 turns (measure on the car)
         self.spin_steer = spin_steer        # 0..1, steering during the turns (1 = full lock)
         self.spin_dir = 1 if spin_dir == 'left' else -1
+        # 05.12. blue_final (colour mode): blue = last slalom cone, passed on the RIGHT (cone on our left),
+        # then spin_delay_s straight + one full circle around it, then ONLY drive to pink and stop
+        # (yellow/red/blue ignored -> the car cannot drive the slalom back).
+        self.blue_final = blue_final
+        self.spin_delay_s = spin_delay_s    # s straight after the trigger, so the blue cone ends up inside the circle
+        self.spin_min_passed = spin_min_passed  # blue only counts after this many passed cones (YOLO sometimes says blue for yellow)
+        self.blue_mem_s = blue_mem_s        # s, blue_final: remember the blue cone this long when YOLO loses it (dead reckoning), 0 = off
+        self.mem_speed = mem_speed          # m/s, real speed for the dead reckoning (throttle 0.3 ~ 0.4 m/s)
+        self.color_guard_x = color_guard_x  # m, colour mode: never steer towards a cone closer than this beside/ahead of us (0 = off)
+        self.spin_pink_count = spin_pink_count  # blue_final: end the circle at the N-th time pink is straight ahead (0 = 75..130 % rule)
+        self.early_pass_x = early_pass_x    # m, normal slalom (05.12.): cone closer than this ahead counts as passed -> turn in earlier (0 = off)
+        self.blue_min_x = blue_min_x        # m, blue_mem: a NEW blue cone must be seen at least this far away
+        self.spin_max_s = spin_max_s        # s, blue_final with spin_pink_count: end the circle anyway after this
+        self.final_max_s = final_max_s      # s, after the circle: stop anyway if pink is not reached
         self.spin_rearm_s = spin_rearm_s    # s, after the turns: no close blue cone for this long before a new SPIN can start
         self.wheelbase = wheelbase
         self.max_steer = math.atan(wheelbase / turning_radius)  # rad
@@ -121,6 +137,14 @@ class SlalomBrain:
         self.spin_armed = True         # False after the turns until the blue cone is out of sight
         self.spin_gone_t = None        # time the close blue cone was last missing (start of 'out of sight')
         self.spins = 0                 # number of SPINs done
+        self.final = False             # blue_final: circle done, only pink matters
+        self.blue_mem = None           # blue_final: remembered blue cone (x, y) in the car frame
+        self.blue_age = 0.0
+        self.pink_events = 0           # times pink came straight ahead during the circle
+        self.pink_event_t = -99.0
+        self.out_steer = 0.0           # last steering actually sent (for the dead reckoning)
+        self.final_t = 0.0
+        self.final_close = 0
         self.color_for = -1            # color mode: pass count for which the side was set from the colour
 
     def start(self):
@@ -136,17 +160,41 @@ class SlalomBrain:
         Returns the steering (-1..1, positive = left) while turning, or None = no SPIN,
         drive the normal slalom with update(). update() is not called during SPIN, so
         the slalom memory (passed, side, last cone) is the same before and after."""
-        if not self.spin_enable or self.state in ('IDLE', 'DONE'):
+        if not self.spin_enable or self.state in ('IDLE', 'DONE') or self.final:
             return None
         if self.state == 'SPIN':
-            if now - self.spin_t0 < self.spin_time_s:
+            if now - self.spin_t0 < self.spin_delay_s:
+                return 0.0                  # blue_final: straight on until the blue cone is beside us
+            e = now - self.spin_t0 - self.spin_delay_s
+            if self.blue_final:
+                # end the circle when the pink cone is straight ahead (after at least 75 % of the circle),
+                # at the latest after 130 % -> a slightly wrong spin_time_s does not matter
+                pink_ahead = [1 for c, x, y in cones if c == Cone.PINK and x > 0.0
+                              and abs(math.atan2(y, x)) < math.radians(12.0)]
+                if self.spin_pink_count > 0:
+                    # t71: pink comes straight ahead after ~half a circle (car would drive back to red after 360);
+                    # the 2nd time = 180 + 360 = 540 degrees around blue -> then pink
+                    if pink_ahead and now - self.pink_event_t > 2.0:
+                        self.pink_events += 1
+                        self.pink_event_t = now
+                    if self.pink_events < self.spin_pink_count and e < self.spin_max_s:
+                        return self.spin_dir * self.spin_steer
+                elif e < 0.75 * self.spin_time_s or (e < 1.3 * self.spin_time_s and not pink_ahead):
+                    return self.spin_dir * self.spin_steer
+            elif e < self.spin_time_s:
                 return self.spin_dir * self.spin_steer
+            if self.blue_final:
+                self.final = True           # circle done -> from now on only pink
+                self.state = 'APPROACH'
+                return None
             self.state = self.spin_prev     # turns done -> back to the slalom
             self.spin_armed = False         # the same blue cone must not start the turns again
             self.spin_gone_t = None
             self.spin_seen = 0
         near = [x for c, x, y in cones
                 if c == self.spin_color and 0.0 < x < self.spin_max_x and abs(y) < self.spin_max_y]
+        if self.blue_final and self.passed < self.spin_min_passed:
+            near = []
         if near:
             self.spin_seen += 1
             self.spin_gone_t = None
@@ -176,10 +224,68 @@ class SlalomBrain:
         delta = math.atan(2.0 * self.wheelbase * math.sin(alpha) / ld)
         return max(-1.0, min(1.0, delta / self.max_steer))
 
+    def augment(self, cones, dt):
+        """blue_final: add the remembered blue cone when YOLO does not see it (moved with our own motion)."""
+        if not (self.blue_final and self.blue_mem_s > 0.0) or self.final or self.state in ('IDLE', 'DONE'):
+            return cones
+        if self.blue_mem is not None:                 # dead reckoning: move the point by our own motion
+            v = self.mem_speed
+            dth = v / self.wheelbase * math.tan(max(-1.0, min(1.0, self.out_steer)) * self.max_steer) * dt
+            x, y = self.blue_mem[0] - v * dt, self.blue_mem[1]
+            self.blue_mem = (math.cos(dth) * x + math.sin(dth) * y, -math.sin(dth) * x + math.cos(dth) * y)
+            self.blue_age += dt
+        # t72: YOLO called a close red cone 'blue' (0.95 m) -> wrong side. A blue cone only counts if it was first
+        # seen farther than blue_min_x (the real one is seen at 2-3 m) or is close to the remembered one.
+        others = [c for c in cones if c[0] != Cone.BLUE]
+        good = []
+        for c, x, y in cones:
+            if c != Cone.BLUE or x <= 0.0:
+                continue
+            if x > self.blue_min_x or (self.blue_mem is not None and math.hypot(x - self.blue_mem[0], y - self.blue_mem[1]) < 0.6):
+                good.append((x, y))
+        if good and self.passed >= self.spin_min_passed:
+            self.blue_mem, self.blue_age = min(good), 0.0
+        if self.blue_mem is not None and self.blue_age < self.blue_mem_s and self.blue_mem[0] > 0.0:
+            return others + [(Cone.BLUE, self.blue_mem[0], self.blue_mem[1])]
+        return others
+
+    def guard(self, cones, steer):
+        """colour mode: do not turn into a cone that is right beside / just ahead of us."""
+        if steer is None or not self.color_sides or self.color_guard_x <= 0.0 or self.state == 'SPIN':
+            return steer
+        for c, x, y in cones:
+            if c in (Cone.YELLOW, Cone.RED, Cone.BLUE) and 0.0 < x < self.color_guard_x and abs(y) < 0.6 and y * steer > 0.0:
+                return 0.0
+        return steer
+
+    def final_step(self, cones, dt=0.09):
+        """blue_final after the circle: drive to the pink cone and stop, ignore every other colour."""
+        self.final_t += dt
+        pink = [(x, y) for c, x, y in cones if c == Cone.PINK and x > 0.0]
+        if pink:
+            px, py = min(pink)
+            if px < self.stop_dist:
+                self.state = 'DONE'
+                return None
+            if px < self.pink_lost_stop:
+                self.final_close = 3
+            return self.pursuit(px, py)
+        if self.final_close > 0:            # pink was close and is now below the camera view -> there
+            self.final_close -= 1
+            if self.final_close == 0:
+                self.state = 'DONE'
+                return None
+        if self.final_t > self.final_max_s:
+            self.state = 'DONE'
+            return None
+        return 0.0                          # pink not seen (yet) -> straight on
+
     def update(self, cones):
         """cones: list of (color, x, y). Returns steering -1..1 (positive = left) or None = stop."""
         if self.state in ('IDLE', 'DONE'):
             return None
+        if self.final:
+            return self.final_step(cones)
         self.since_pass += 1
         can_pass = (self.last_x is not None and self.last_x < self.pass_max_x
                     and self.since_pass >= self.pass_cooldown)
@@ -187,6 +293,8 @@ class SlalomBrain:
         # slalom cones: (x, y, colour). Normal slalom: only yellow. Color mode: yellow + red.
         red_is_pink = self.color_sides and 0 < self.n_cones <= self.passed
         slalom_cols = (Cone.YELLOW, Cone.RED) if self.color_sides and not red_is_pink else (Cone.YELLOW,)
+        if self.color_sides and self.blue_final and self.passed >= self.spin_min_passed:
+            slalom_cols = slalom_cols + (Cone.BLUE,)   # blue = pass on the right (side -1), then circle
         pink_cols = (Cone.PINK, Cone.RED) if red_is_pink else (Cone.PINK,)
         yellow = sorted([(x, y, c) for c, x, y in cones if c in slalom_cols and x > 0.0])
         pink = [(x, y) for c, x, y in cones if c in pink_cols and x > 0.0] if self.passed >= self.pink_after else []
@@ -201,6 +309,9 @@ class SlalomBrain:
                 return None
         if self.color_sides and self.color_pass_x > 0.0:   # color mode: cone almost beside us = passed -> turn to the next one now
             yellow = [t for t in yellow if t[0] > self.color_pass_x]
+        if not self.color_sides and self.early_pass_x > 0.0:
+            # 05.12.: the cone beside us no longer is the target -> the next one takes over earlier
+            yellow = [t for t in yellow if t[0] > self.early_pass_x]
         if self.since_pass < self.ignore_frames:   # just passed -> do not chase the passed cone again
             yellow = [t for t in yellow if t[0] > self.pass_max_x]
 
@@ -213,7 +324,9 @@ class SlalomBrain:
 
         if yellow:
             x, y, col = yellow[0]
-            if self.last_x is not None and x > self.last_x + self.new_cone_jump and self.missing < self.hold_frames:
+            early = (not self.color_sides and self.early_pass_x > 0.0 and self.last_x is not None
+                     and self.last_x < self.early_pass_x + 0.25)
+            if not early and self.last_x is not None and x > self.last_x + self.new_cone_jump and self.missing < self.hold_frames:
                 # near cone vanished, only a far one is seen -> could be flicker, confirm over a few updates
                 self.missing += 1
                 return self.last_steer
@@ -225,6 +338,8 @@ class SlalomBrain:
                 # first sight of the next cone decides the side, even if it is already close;
                 # later only while it is still farther than color_lock_x (no colour flicker close to it)
                 self.side = 1 if col == Cone.YELLOW else -1   # yellow -> left, red -> right
+                if col == Cone.BLUE and self.blue_final:
+                    self.side = -self.spin_dir   # circle right -> pass blue on its left (blue on our right)
                 self.color_for = self.passed
             self.last_x = x
             self.last_y = y
@@ -585,6 +700,17 @@ class Driver(Node):
             spin_steer=p('spin_steer', 1.0).value,
             spin_dir=p('spin_dir', 'left').value,
             spin_rearm_s=p('spin_rearm_s', 3.0).value,
+            blue_mem_s=p('blue_mem_s', 0.0).value,
+            mem_speed=p('mem_speed', 0.4).value,
+            color_guard_x=p('color_guard_x', 0.0).value,
+            spin_pink_count=p('spin_pink_count', 0).value,
+            spin_max_s=p('spin_max_s', 15.0).value,
+            blue_min_x=p('blue_min_x', 1.4).value,
+            early_pass_x=p('early_pass_x', 0.0).value,
+            blue_final=p('blue_final', False).value,
+            spin_delay_s=p('spin_delay_s', 0.0).value,
+            spin_min_passed=p('spin_min_passed', 0).value,
+            final_max_s=p('final_max_s', 8.0).value,
             side_rule=p('side_rule', 'alternate').value,
             color_lock_x=p('color_lock_x', 0.9).value,
             n_cones=p('n_cones', 0).value,
@@ -685,9 +811,12 @@ class Driver(Node):
         dt = 0.09 if self.last_cones_t is None else min(0.5, max(0.0, now - self.last_cones_t))
         self.last_cones_t = now
         try:
+            cones = self.brain.augment(cones, dt)
             steer = self.brain.spin_step(cones, now)
             if steer is None:
                 steer = self.brain.update(cones, dt) if self.mode == 'track' else self.brain.update(cones)
+                steer = self.brain.guard(cones, steer)
+            self.brain.out_steer = steer if steer is not None else 0.0
         except Exception as e:                       # never keep driving with a broken brain
             self.get_logger().error(f'BRAIN ERROR {e!r} -> stop')
             self.brain.stop()

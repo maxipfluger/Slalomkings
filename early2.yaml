@@ -1,0 +1,6 @@
+# Normal slalom, close to the cones (05.12., perfect on the car): bash car_scripts/run_driver.sh early2.yaml
+# early_pass_x: a cone closer than 0.4 m ahead counts as passed -> turn to the next one at once
+driver:
+  ros__parameters:
+    early_pass_x: 0.4
+    offset: 0.4

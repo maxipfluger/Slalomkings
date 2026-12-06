@@ -1,0 +1,13 @@
+# Colour slalom close to the cones (05.12., very successful): bash car_scripts/run_driver.sh farben-nah.yaml
+# yellow -> left, red -> right, same colour twice -> straight, pink = stop. Cones 1.8 m apart.
+driver:
+  ros__parameters:
+    side_rule: color
+    n_cones: 0
+    pink_after: 3
+    wall_guard: 0.0
+    far_side_y: 1.2
+    color_search_steer: 1.0
+    lidar_yaw_deg: -1.0
+    offset: 0.4
+    color_pass_x: 0.3

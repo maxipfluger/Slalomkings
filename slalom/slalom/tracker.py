@@ -164,7 +164,9 @@ class ConeTracker:
             c = match.get(i)
             if c is None:
                 ang = math.atan2(y, x)
-                if not any(abs(_wrap(math.atan2(t.y, t.x) - ang)) < self.cam_window for t in self.tracks):
+                # 05.12.: a blue cone is never hidden (it stands behind the last slalom cone, blue_final)
+                # t72: only a track of the SAME colour hides it (a red cone behind a yellow one stayed invisible -> wrong side)
+                if color == 4 or not any(abs(_wrap(math.atan2(t.y, t.x) - ang)) < self.cam_window and t.color == color for t in self.tracks):
                     out.append((color, x, y, 0.5))   # too far / not seen by the LiDAR -> camera distance
                 continue
             tr = None
